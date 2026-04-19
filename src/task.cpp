@@ -1,5 +1,5 @@
 #include "task.h"
-#include <string.h>
+#include <cstring>
 
 void create_task(task_t *task, uint64_t id, int priority, uint64_t timeout, task_func_t func, void *arg) {
     if (!task) return;

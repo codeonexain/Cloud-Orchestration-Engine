@@ -25,3 +25,26 @@ run-test: test
 	./$(TEST_TARGET)
 
 .PHONY: all clean
+CXX = g++
+CXXFLAGS = -Iinclude -pthread -std=c++17 -Wall -Wextra -O2
+SRC_CPP = \
+	main.cpp \
+	src/task.cpp \
+	src/scheduler/priority_queue.cpp \
+	src/logging/logger.cpp
+
+OBJ = $(SRC_CPP:.cpp=.o)
+TARGET = orchestrator
+
+all: $(TARGET)
+
+$(TARGET): $(OBJ)
+	$(CXX) $(CXXFLAGS) -o $@ $(OBJ)
+
+%.o: %.cpp
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+clean:
+	rm -f $(OBJ) $(TARGET)
+
+.PHONY: all clean

@@ -1,25 +1,37 @@
-extern "C" {
+
 #include "include/task.h"
-}
-#include <stdio.h>
-#include <assert.h>
-void test_task_struct() {
-	task_t t;
-	create_task(&t, 42, 5, 1000, NULL, NULL);
-	assert(t.id == 42);
-	assert(t.priority == 5);
-	assert(t.timeout == 1000);
-	assert(t.func == NULL);
-	assert(t.arg == NULL);
-	assert(t.status == TASK_PENDING);
-	set_task_status(&t, TASK_RUNNING);
-	assert(t.status == TASK_RUNNING);
-	set_task_status(&t, TASK_COMPLETED);
-	assert(t.status == TASK_COMPLETED);
-	printf("task_t struct and helpers test passed.\n");
+#include "src/scheduler/priority_queue.h"
+#include "src/worker/worker_pool.h"
+#include <iostream>
+#include "src/logging/logger.h"
+#include <thread>
+#include <chrono>
+
+// Example task function
+void example_task(void* arg) {
+	int id = *static_cast<int*>(arg);
+	log_message("Task " + std::to_string(id) + " is running on thread " + std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())));
+	std::this_thread::sleep_for(std::chrono::milliseconds(100));
 }
 
 int main() {
-	test_task_struct();
+	TaskPriorityQueue queue;
+	int num_workers = 4;
+	WorkerPool pool(&queue, num_workers);
+
+	// Enqueue 10 tasks
+	int ids[10];
+	for (int i = 0; i < 10; ++i) {
+		ids[i] = i;
+		task_t t;
+		create_task(&t, i, 10 - i, 1000, example_task, &ids[i]);
+		queue.enqueue_task(t);
+	}
+
+	// Wait for tasks to finish
+	std::this_thread::sleep_for(std::chrono::seconds(2));
+
+	pool.shutdown();
+	std::cout << "All tasks processed. Exiting.\n";
 	return 0;
 }
