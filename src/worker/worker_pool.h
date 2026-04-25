@@ -3,13 +3,14 @@
 #include <pthread.h>
 #include <atomic>
 #include "../../include/task.h"
+#include "../metrics/metrics_engine.h"
 #include "../scheduler/priority_queue.h"
 #include "../logging/logger.h"
 
 class WorkerPool {
 public:
-    WorkerPool(TaskPriorityQueue* queue, int num_threads)
-        : queue(queue), running(true), thread_count(num_threads) {
+    WorkerPool(TaskPriorityQueue* queue, int num_threads, metrics_t* metrics = nullptr)
+        : queue(queue), metrics(metrics), running(true), thread_count(num_threads) {
         for (int i = 0; i < thread_count; ++i) {
             pthread_t tid;
             pthread_create(&tid, nullptr, &WorkerPool::worker_entry, this);
@@ -45,6 +46,7 @@ public:
             if (task.func) {
                 set_task_status(&task, TASK_RUNNING);
                 task.start_time = get_time_ms();
+                metrics_record_task_start(metrics);
                 log_message("Task " + std::to_string(task.id) + " RUNNING at " + std::to_string(task.start_time));
                 try {
                     task.func(task.arg);
@@ -55,11 +57,19 @@ public:
                     log_message("Task " + std::to_string(task.id) + " FAILED");
                 }
                 task.end_time = get_time_ms();
+                bool timed_out = false;
                 log_message("Task " + std::to_string(task.id) + " ENDED at " + std::to_string(task.end_time));
                 if (task.end_time - task.start_time > task.timeout) {
+                    timed_out = true;
                     set_task_status(&task, TASK_FAILED);
                     log_message("Task " + std::to_string(task.id) + " TIMEOUT: duration " + std::to_string(task.end_time - task.start_time) + "ms > " + std::to_string(task.timeout) + "ms");
                 }
+                metrics_record_task_end(
+                    metrics,
+                    task.status == TASK_COMPLETED,
+                    timed_out,
+                    task.end_time - task.start_time
+                );
             }
         }
     }
@@ -71,6 +81,7 @@ public:
 
 private:
     TaskPriorityQueue* queue;
+    metrics_t* metrics;
     std::vector<pthread_t> threads;
     std::atomic<bool> running;
     int thread_count;

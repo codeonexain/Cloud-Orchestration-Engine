@@ -31,7 +31,8 @@ SRC_CPP = \
 	main.cpp \
 	src/task.cpp \
 	src/scheduler/priority_queue.cpp \
-	src/logging/logger.cpp
+	src/logging/logger.cpp \
+	src/metrics/metrics_engine.cpp
 
 OBJ = $(SRC_CPP:.cpp=.o)
 TARGET = orchestrator

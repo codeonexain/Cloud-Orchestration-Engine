@@ -1,5 +1,6 @@
 
 #include "include/task.h"
+#include "src/metrics/metrics_engine.h"
 #include "src/scheduler/priority_queue.h"
 #include "src/worker/worker_pool.h"
 #include <iostream>
@@ -16,8 +17,10 @@ void example_task(void* arg) {
 
 int main() {
 	TaskPriorityQueue queue;
+	metrics_t metrics;
+	metrics_init(&metrics);
 	int num_workers = 4;
-	WorkerPool pool(&queue, num_workers);
+	WorkerPool pool(&queue, num_workers, &metrics);
 
 	// Enqueue 10 tasks
 	int ids[10];
@@ -32,6 +35,8 @@ int main() {
 	std::this_thread::sleep_for(std::chrono::seconds(2));
 
 	pool.shutdown();
+	log_message(metrics_to_string(&metrics));
+	metrics_destroy(&metrics);
 	std::cout << "All tasks processed. Exiting.\n";
 	return 0;
 }

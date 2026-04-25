@@ -1,0 +1,29 @@
+#pragma once
+
+#include <stdint.h>
+#include <pthread.h>
+#include <string>
+
+typedef struct {
+    uint64_t tasks_started;
+    uint64_t tasks_completed;
+    uint64_t tasks_failed;
+    uint64_t tasks_timed_out;
+    uint64_t total_execution_time_ms;
+} metrics_snapshot_t;
+
+typedef struct {
+    pthread_mutex_t mutex;
+    uint64_t tasks_started;
+    uint64_t tasks_completed;
+    uint64_t tasks_failed;
+    uint64_t tasks_timed_out;
+    uint64_t total_execution_time_ms;
+} metrics_t;
+
+void metrics_init(metrics_t* metrics);
+void metrics_destroy(metrics_t* metrics);
+void metrics_record_task_start(metrics_t* metrics);
+void metrics_record_task_end(metrics_t* metrics, bool successful, bool timed_out, uint64_t execution_time_ms);
+metrics_snapshot_t metrics_get_snapshot(metrics_t* metrics);
+std::string metrics_to_string(metrics_t* metrics);
