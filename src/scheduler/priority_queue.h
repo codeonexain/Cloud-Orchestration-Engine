@@ -2,6 +2,7 @@
 #include <vector>
 #include <stdexcept>
 #include <limits>
+#include <cerrno>
 #include "../../include/task.h"
 #include "../metrics/metrics_engine.h"
 #include <pthread.h>
@@ -55,6 +56,36 @@ public:
         }
         pthread_mutex_unlock(&mutex);
         return top;
+    }
+    bool dequeue_task_for(task_t* out_task, uint64_t timeout_ms) {
+        if (!out_task) return false;
+        pthread_mutex_lock(&mutex);
+        if (entries.empty()) {
+            struct timespec ts;
+            clock_gettime(CLOCK_REALTIME, &ts);
+            ts.tv_sec += static_cast<time_t>(timeout_ms / 1000ULL);
+            ts.tv_nsec += static_cast<long>((timeout_ms % 1000ULL) * 1000000ULL);
+            if (ts.tv_nsec >= 1000000000L) {
+                ts.tv_sec += 1;
+                ts.tv_nsec -= 1000000000L;
+            }
+            while (entries.empty()) {
+                const int rc = pthread_cond_timedwait(&cond, &mutex, &ts);
+                if (rc == ETIMEDOUT && entries.empty()) {
+                    pthread_mutex_unlock(&mutex);
+                    return false;
+                }
+            }
+        }
+        const size_t best_index = pick_best_index();
+        *out_task = entries[best_index].task;
+        entries[best_index] = entries.back();
+        entries.pop_back();
+        if (out_task->func != nullptr) {
+            metrics_record_queue_dequeue(metrics);
+        }
+        pthread_mutex_unlock(&mutex);
+        return true;
     }
     task_t peek() {
         pthread_mutex_lock(&mutex);
