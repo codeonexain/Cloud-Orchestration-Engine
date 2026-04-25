@@ -2,6 +2,7 @@
 #include <vector>
 #include <stdexcept>
 #include "../../include/task.h"
+#include "../metrics/metrics_engine.h"
 #include <pthread.h>
 #include <cassert>
 class TaskPriorityQueue {
@@ -14,10 +15,18 @@ public:
         pthread_mutex_destroy(&mutex);
         pthread_cond_destroy(&cond);
     }
-    void enqueue_task(const task_t& task) {
+    void set_metrics(metrics_t* metrics_handle) {
+        pthread_mutex_lock(&mutex);
+        metrics = metrics_handle;
+        pthread_mutex_unlock(&mutex);
+    }
+    void enqueue_task(const task_t& task, bool track_activity = true) {
         pthread_mutex_lock(&mutex);
         heap.push_back(task);
         heapify_up(heap.size() - 1);
+        if (track_activity && task.func != nullptr) {
+            metrics_record_queue_enqueue(metrics);
+        }
         pthread_cond_signal(&cond); 
         pthread_mutex_unlock(&mutex);
     }
@@ -30,6 +39,9 @@ public:
         heap[0] = heap.back();
         heap.pop_back();
         if (!heap.empty()) heapify_down(0);
+        if (top.func != nullptr) {
+            metrics_record_queue_dequeue(metrics);
+        }
         pthread_mutex_unlock(&mutex);
         return top;
     }
@@ -61,6 +73,7 @@ private:
     std::vector<task_t> heap;
     mutable pthread_mutex_t mutex;
     pthread_cond_t cond;
+    metrics_t* metrics = nullptr;
 
     bool higher_priority(const task_t& a, const task_t& b) const {
         return a.priority > b.priority;

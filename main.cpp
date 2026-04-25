@@ -19,6 +19,7 @@ int main() {
 	TaskPriorityQueue queue;
 	metrics_t metrics;
 	metrics_init(&metrics);
+	queue.set_metrics(&metrics);
 	int num_workers = 4;
 	WorkerPool pool(&queue, num_workers, &metrics);
 
