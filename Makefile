@@ -25,6 +25,21 @@ run-test: test
 	./$(TEST_TARGET)
 
 .PHONY: all clean
+
+TEST_CPP_TARGET = test_functionality
+TEST_CPP_SRC = \
+	tests/test_functionality.cpp \
+	src/task.cpp \
+	src/scheduler/priority_queue.cpp \
+	src/metrics/metrics_engine.cpp
+
+test-cpp: $(TEST_CPP_TARGET)
+
+$(TEST_CPP_TARGET): $(TEST_CPP_SRC)
+	$(CXX) $(CXXFLAGS) -o $@ $(TEST_CPP_SRC)
+
+run-test-cpp: test-cpp
+	./$(TEST_CPP_TARGET)
 CXX = g++
 CXXFLAGS = -Iinclude -pthread -std=c++17 -Wall -Wextra -O2
 SRC_CPP = \

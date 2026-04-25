@@ -1,11 +1,20 @@
 #pragma once
 #include <vector>
 #include <stdexcept>
+#include <limits>
 #include "../../include/task.h"
 #include "../metrics/metrics_engine.h"
 #include <pthread.h>
 #include <cassert>
 class TaskPriorityQueue {
+    static constexpr uint64_t AGING_INTERVAL_MS = 200;
+    static constexpr int AGING_MAX_BOOST = 20;
+
+    struct queue_entry_t {
+        task_t task;
+        uint64_t enqueued_at_ms;
+    };
+
 public:
     TaskPriorityQueue() {
         pthread_mutex_init(&mutex, nullptr);
@@ -22,8 +31,10 @@ public:
     }
     void enqueue_task(const task_t& task, bool track_activity = true) {
         pthread_mutex_lock(&mutex);
-        heap.push_back(task);
-        heapify_up(heap.size() - 1);
+        queue_entry_t entry{};
+        entry.task = task;
+        entry.enqueued_at_ms = get_time_ms();
+        entries.push_back(entry);
         if (track_activity && task.func != nullptr) {
             metrics_record_queue_enqueue(metrics);
         }
@@ -32,13 +43,13 @@ public:
     }
     task_t dequeue_task() {
         pthread_mutex_lock(&mutex);
-        while (heap.empty()) {
+        while (entries.empty()) {
             pthread_cond_wait(&cond, &mutex);
         }
-        task_t top = heap[0];
-        heap[0] = heap.back();
-        heap.pop_back();
-        if (!heap.empty()) heapify_down(0);
+        const size_t best_index = pick_best_index();
+        task_t top = entries[best_index].task;
+        entries[best_index] = entries.back();
+        entries.pop_back();
         if (top.func != nullptr) {
             metrics_record_queue_dequeue(metrics);
         }
@@ -47,63 +58,69 @@ public:
     }
     task_t peek() {
         pthread_mutex_lock(&mutex);
-        if (heap.empty()) {
+        if (entries.empty()) {
             pthread_mutex_unlock(&mutex);
             throw std::out_of_range("Heap is empty");
         }
-        task_t t = heap[0];
+        task_t t = entries[pick_best_index()].task;
         pthread_mutex_unlock(&mutex);
         return t;
     }
 
     bool empty() const {
         pthread_mutex_lock(const_cast<pthread_mutex_t*>(&mutex));
-        bool is_empty = heap.empty();
+        bool is_empty = entries.empty();
         pthread_mutex_unlock(const_cast<pthread_mutex_t*>(&mutex));
         return is_empty;
     }
     size_t size() const {
         pthread_mutex_lock(const_cast<pthread_mutex_t*>(&mutex));
-        size_t sz = heap.size();
+        size_t sz = entries.size();
         pthread_mutex_unlock(const_cast<pthread_mutex_t*>(&mutex));
         return sz;
     }
 
 private:
-    std::vector<task_t> heap;
+    std::vector<queue_entry_t> entries;
     mutable pthread_mutex_t mutex;
     pthread_cond_t cond;
     metrics_t* metrics = nullptr;
 
-    bool higher_priority(const task_t& a, const task_t& b) const {
-        return a.priority > b.priority;
+    static uint64_t get_time_ms() {
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        return ts.tv_sec * 1000ULL + ts.tv_nsec / 1000000ULL;
     }
 
-    void heapify_up(size_t idx) {
-        while (idx > 0) {
-            size_t parent = (idx - 1) / 2;
-            if (higher_priority(heap[idx], heap[parent])) {
-                std::swap(heap[idx], heap[parent]);
-                idx = parent;
-            } else {
-                break;
-            }
+    int effective_priority(const queue_entry_t& entry, uint64_t now_ms) const {
+        const uint64_t waited_ms = now_ms - entry.enqueued_at_ms;
+        const int aging_boost = static_cast<int>(waited_ms / AGING_INTERVAL_MS);
+        const int capped_boost = aging_boost > AGING_MAX_BOOST ? AGING_MAX_BOOST : aging_boost;
+
+        if (entry.task.priority > std::numeric_limits<int>::max() - capped_boost) {
+            return std::numeric_limits<int>::max();
         }
+        return entry.task.priority + capped_boost;
     }
-    void heapify_down(size_t idx) {
-        size_t n = heap.size();
-        while (true) {
-            size_t left = 2 * idx + 1;
-            size_t right = 2 * idx + 2;
-            size_t largest = idx;
-            if (left < n && higher_priority(heap[left], heap[largest])) largest = left;
-            if (right < n && higher_priority(heap[right], heap[largest])) largest = right;
-            if (largest != idx) {
-                std::swap(heap[idx], heap[largest]);
-                idx = largest;
-            } else {
-                break;
+
+    size_t pick_best_index() const {
+        const uint64_t now_ms = get_time_ms();
+        size_t best_index = 0;
+        int best_effective_priority = effective_priority(entries[0], now_ms);
+        uint64_t best_enqueued_at_ms = entries[0].enqueued_at_ms;
+
+        for (size_t i = 1; i < entries.size(); ++i) {
+            const int candidate_priority = effective_priority(entries[i], now_ms);
+            const bool higher = candidate_priority > best_effective_priority;
+            const bool tie_and_older =
+                candidate_priority == best_effective_priority &&
+                entries[i].enqueued_at_ms < best_enqueued_at_ms;
+            if (higher || tie_and_older) {
+                best_index = i;
+                best_effective_priority = candidate_priority;
+                best_enqueued_at_ms = entries[i].enqueued_at_ms;
             }
         }
+        return best_index;
     }
 };
