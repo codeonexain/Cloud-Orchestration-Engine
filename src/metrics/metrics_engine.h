@@ -9,6 +9,7 @@ typedef struct {
     uint64_t tasks_completed;
     uint64_t tasks_failed;
     uint64_t tasks_timed_out;
+    uint64_t watchdog_proactive_timeouts;
     uint64_t queue_enqueued;
     uint64_t queue_dequeued;
     uint64_t total_execution_time_ms;
@@ -23,6 +24,7 @@ typedef struct {
     uint64_t tasks_completed;
     uint64_t tasks_failed;
     uint64_t tasks_timed_out;
+    uint64_t watchdog_proactive_timeouts;
     uint64_t queue_enqueued;
     uint64_t queue_dequeued;
     uint64_t total_execution_time_ms;
@@ -36,5 +38,6 @@ void metrics_record_task_start(metrics_t* metrics);
 void metrics_record_task_end(metrics_t* metrics, bool successful, bool timed_out, uint64_t execution_time_ms);
 void metrics_record_queue_enqueue(metrics_t* metrics);
 void metrics_record_queue_dequeue(metrics_t* metrics);
+void metrics_record_watchdog_proactive(metrics_t* metrics);
 metrics_snapshot_t metrics_get_snapshot(metrics_t* metrics);
 std::string metrics_to_string(metrics_t* metrics);

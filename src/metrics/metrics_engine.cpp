@@ -15,6 +15,7 @@ void metrics_init(metrics_t* metrics) {
     metrics->tasks_completed = 0;
     metrics->tasks_failed = 0;
     metrics->tasks_timed_out = 0;
+    metrics->watchdog_proactive_timeouts = 0;
     metrics->queue_enqueued = 0;
     metrics->queue_dequeued = 0;
     metrics->total_execution_time_ms = 0;
@@ -67,6 +68,13 @@ void metrics_record_queue_dequeue(metrics_t* metrics) {
     pthread_mutex_unlock(&metrics->mutex);
 }
 
+void metrics_record_watchdog_proactive(metrics_t* metrics) {
+    if (!metrics) return;
+    pthread_mutex_lock(&metrics->mutex);
+    metrics->watchdog_proactive_timeouts++;
+    pthread_mutex_unlock(&metrics->mutex);
+}
+
 metrics_snapshot_t metrics_get_snapshot(metrics_t* metrics) {
     metrics_snapshot_t snapshot{};
     if (!metrics) return snapshot;
@@ -77,6 +85,7 @@ metrics_snapshot_t metrics_get_snapshot(metrics_t* metrics) {
     snapshot.tasks_completed = metrics->tasks_completed;
     snapshot.tasks_failed = metrics->tasks_failed;
     snapshot.tasks_timed_out = metrics->tasks_timed_out;
+    snapshot.watchdog_proactive_timeouts = metrics->watchdog_proactive_timeouts;
     snapshot.queue_enqueued = metrics->queue_enqueued;
     snapshot.queue_dequeued = metrics->queue_dequeued;
     snapshot.total_execution_time_ms = metrics->total_execution_time_ms;
@@ -106,6 +115,7 @@ std::string metrics_to_string(metrics_t* metrics) {
         << ", completed=" << snapshot.tasks_completed
         << ", failed=" << snapshot.tasks_failed
         << ", timed_out=" << snapshot.tasks_timed_out
+        << ", watchdog_proactive=" << snapshot.watchdog_proactive_timeouts
         << ", enqueued=" << snapshot.queue_enqueued
         << ", dequeued=" << snapshot.queue_dequeued
         << ", total_exec_ms=" << snapshot.total_execution_time_ms

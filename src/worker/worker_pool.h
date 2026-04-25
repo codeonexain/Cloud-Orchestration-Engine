@@ -1,5 +1,6 @@
 #pragma once
 #include <vector>
+#include <memory>
 #include <pthread.h>
 #include <atomic>
 #include <mutex>
@@ -10,6 +11,7 @@
 #include "../metrics/metrics_engine.h"
 #include "../scheduler/priority_queue.h"
 #include "../logging/logger.h"
+#include "../watchdog/running_tasks_monitor.h"
 
 /**
  * Worker pool with bounded autoscaling and explicit lifecycle control.
@@ -30,7 +32,8 @@ public:
           live_threads(0),
           workers_executing(0),
           workers_waiting_on_queue(0),
-          manager_started(false) {
+          manager_started(false),
+          task_watchdog_(std::make_unique<RunningTasksMonitor>(metrics)) {
         for (int i = 0; i < min_threads; ++i) {
             spawn_worker();
         }
@@ -86,6 +89,11 @@ public:
         }
         for (pthread_t tid : to_join) {
             pthread_join(tid, nullptr);
+        }
+
+        if (task_watchdog_) {
+            task_watchdog_->shutdown();
+            task_watchdog_.reset();
         }
     }
 
@@ -174,12 +182,30 @@ public:
             workers_executing.fetch_add(1, std::memory_order_acq_rel);
             set_task_status(&task, TASK_RUNNING);
             task.start_time = get_time_ms();
+            std::shared_ptr<RunningTaskWatchHandle> watch_handle;
+            if (task_watchdog_) {
+                watch_handle = task_watchdog_->register_running(task.id, task.start_time, task.timeout);
+            }
+            struct WatchUnregister {
+                RunningTasksMonitor* mon;
+                std::shared_ptr<RunningTaskWatchHandle> h;
+                ~WatchUnregister() {
+                    if (mon && h) {
+                        mon->unregister(h);
+                    }
+                }
+            } watch_guard{task_watchdog_.get(), watch_handle};
+
             metrics_record_task_start(metrics);
             log_message("Task " + std::to_string(task.id) + " RUNNING at " + std::to_string(task.start_time));
             try {
                 task.func(task.arg);
-                set_task_status(&task, TASK_COMPLETED);
-                log_message("Task " + std::to_string(task.id) + " COMPLETED");
+                const bool proactive_after_body =
+                    watch_handle && watch_handle->proactive_timeout.load(std::memory_order_acquire);
+                if (!proactive_after_body) {
+                    set_task_status(&task, TASK_COMPLETED);
+                    log_message("Task " + std::to_string(task.id) + " COMPLETED");
+                }
             } catch (...) {
                 set_task_status(&task, TASK_FAILED);
                 log_message("Task " + std::to_string(task.id) + " FAILED");
@@ -187,7 +213,14 @@ public:
             task.end_time = get_time_ms();
             bool timed_out = false;
             log_message("Task " + std::to_string(task.id) + " ENDED at " + std::to_string(task.end_time));
-            if (task.end_time - task.start_time > task.timeout) {
+            const bool proactive =
+                watch_handle && watch_handle->proactive_timeout.load(std::memory_order_acquire);
+            if (proactive) {
+                timed_out = true;
+                set_task_status(&task, TASK_FAILED);
+                log_message("Task " + std::to_string(task.id) +
+                            " marked FAILED after proactive watchdog timeout");
+            } else if (task.end_time - task.start_time > task.timeout) {
                 timed_out = true;
                 set_task_status(&task, TASK_FAILED);
                 log_message("Task " + std::to_string(task.id) + " TIMEOUT: duration " +
@@ -229,4 +262,5 @@ private:
     std::atomic<int> workers_waiting_on_queue;
     pthread_t manager_thread{};
     bool manager_started;
+    std::unique_ptr<RunningTasksMonitor> task_watchdog_;
 };

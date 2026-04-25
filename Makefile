@@ -32,7 +32,8 @@ TEST_CPP_SRC = \
 	src/task.cpp \
 	src/scheduler/priority_queue.cpp \
 	src/metrics/metrics_engine.cpp \
-	src/logging/logger.cpp
+	src/logging/logger.cpp \
+	src/watchdog/running_tasks_monitor.cpp
 
 test-cpp: $(TEST_CPP_TARGET)
 
@@ -48,7 +49,8 @@ SRC_CPP = \
 	src/task.cpp \
 	src/scheduler/priority_queue.cpp \
 	src/logging/logger.cpp \
-	src/metrics/metrics_engine.cpp
+	src/metrics/metrics_engine.cpp \
+	src/watchdog/running_tasks_monitor.cpp
 
 OBJ = $(SRC_CPP:.cpp=.o)
 TARGET = orchestrator
