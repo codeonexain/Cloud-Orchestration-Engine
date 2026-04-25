@@ -32,8 +32,16 @@ int main() {
 		queue.enqueue_task(t);
 	}
 
-	// Wait for tasks to finish
-	std::this_thread::sleep_for(std::chrono::seconds(2));
+	// Stream live metrics until all real tasks finish.
+	const int total_tasks = 10;
+	while (true) {
+		log_message(metrics_to_string(&metrics));
+		metrics_snapshot_t snapshot = metrics_get_snapshot(&metrics);
+		if (static_cast<int>(snapshot.tasks_completed + snapshot.tasks_failed) >= total_tasks) {
+			break;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(100));
+	}
 
 	pool.shutdown();
 	log_message(metrics_to_string(&metrics));

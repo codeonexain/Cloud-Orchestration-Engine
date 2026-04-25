@@ -12,6 +12,9 @@ typedef struct {
     uint64_t queue_enqueued;
     uint64_t queue_dequeued;
     uint64_t total_execution_time_ms;
+    uint64_t runtime_ms;
+    double throughput_tasks_per_sec;
+    double avg_execution_time_ms;
 } metrics_snapshot_t;
 
 typedef struct {
@@ -23,6 +26,8 @@ typedef struct {
     uint64_t queue_enqueued;
     uint64_t queue_dequeued;
     uint64_t total_execution_time_ms;
+    uint64_t first_task_start_ms;
+    uint64_t last_task_end_ms;
 } metrics_t;
 
 void metrics_init(metrics_t* metrics);
