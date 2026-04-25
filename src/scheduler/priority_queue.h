@@ -75,6 +75,9 @@ public:
                     pthread_mutex_unlock(&mutex);
                     return false;
                 }
+                if (rc == EINTR) {
+                    continue;
+                }
             }
         }
         const size_t best_index = pick_best_index();
@@ -109,6 +112,13 @@ public:
         size_t sz = entries.size();
         pthread_mutex_unlock(const_cast<pthread_mutex_t*>(&mutex));
         return sz;
+    }
+
+    /** Wake every waiter on the queue (e.g. graceful shutdown). Caller must not destroy queue until waiters exit. */
+    void shutdown_broadcast() {
+        pthread_mutex_lock(&mutex);
+        pthread_cond_broadcast(&cond);
+        pthread_mutex_unlock(&mutex);
     }
 
 private:

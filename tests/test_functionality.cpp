@@ -7,6 +7,7 @@
 #include "../include/task.h"
 #include "../src/metrics/metrics_engine.h"
 #include "../src/scheduler/priority_queue.h"
+#include "../src/worker/worker_pool.h"
 
 namespace {
 
@@ -100,12 +101,36 @@ void test_priority_aging_prevents_starvation() {
     std::cout << "[TEST] priority_aging_prevents_starvation: pass\n";
 }
 
+void test_worker_pool_lifecycle_shutdown() {
+    std::cout << "[TEST] worker_pool_lifecycle_shutdown: start\n";
+    TaskPriorityQueue q;
+    metrics_t metrics;
+    metrics_init(&metrics);
+    q.set_metrics(&metrics);
+    {
+        WorkerPool pool(&q, 2, &metrics);
+        assert(pool.get_live_workers() >= 2);
+        int arg = 0;
+        task_t t{};
+        create_task(&t, 42, 5, 5000, noop_task, &arg);
+        q.enqueue_task(t);
+        std::this_thread::sleep_for(std::chrono::milliseconds(80));
+        std::cout << "[TEST] worker_pool_lifecycle_shutdown: live=" << pool.get_live_workers()
+                  << " active=" << pool.get_active_workers()
+                  << " idle=" << pool.get_idle_workers()
+                  << " waiting_on_queue=" << pool.get_workers_waiting_on_queue() << "\n";
+    }
+    metrics_destroy(&metrics);
+    std::cout << "[TEST] worker_pool_lifecycle_shutdown: pass\n";
+}
+
 }  // namespace
 
 int main() {
     test_queue_metrics_activity_counts();
     test_metrics_computation_values();
     test_priority_aging_prevents_starvation();
+    test_worker_pool_lifecycle_shutdown();
 
     std::cout << "All functionality tests passed.\n";
     return 0;

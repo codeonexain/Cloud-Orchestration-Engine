@@ -31,7 +31,8 @@ TEST_CPP_SRC = \
 	tests/test_functionality.cpp \
 	src/task.cpp \
 	src/scheduler/priority_queue.cpp \
-	src/metrics/metrics_engine.cpp
+	src/metrics/metrics_engine.cpp \
+	src/logging/logger.cpp
 
 test-cpp: $(TEST_CPP_TARGET)
 

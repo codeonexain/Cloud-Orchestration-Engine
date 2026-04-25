@@ -11,50 +11,82 @@
 #include "../scheduler/priority_queue.h"
 #include "../logging/logger.h"
 
+/**
+ * Worker pool with bounded autoscaling and explicit lifecycle control.
+ *
+ * Termination: shutdown_requested is set once; queue is broadcast-woken; workers drain
+ * or exit idle. Every pthread_create is matched by exactly one pthread_join in shutdown()
+ * (joinable threads, never detached) to avoid zombie/unjoined threads.
+ */
 class WorkerPool {
 public:
     WorkerPool(TaskPriorityQueue* queue, int num_threads, metrics_t* metrics = nullptr)
         : queue(queue),
           metrics(metrics),
-          running(true),
+          shutdown_requested(false),
           min_threads(std::max(1, num_threads)),
           max_threads(std::max(min_threads, num_threads * 4)),
           desired_threads(min_threads),
           live_threads(0),
+          workers_executing(0),
+          workers_waiting_on_queue(0),
           manager_started(false) {
         for (int i = 0; i < min_threads; ++i) {
             spawn_worker();
         }
-        pthread_create(&manager_thread, nullptr, &WorkerPool::manager_entry, this);
-        manager_started = true;
+        if (pthread_create(&manager_thread, nullptr, &WorkerPool::manager_entry, this) != 0) {
+            manager_started = false;
+        } else {
+            manager_started = true;
+        }
     }
 
     ~WorkerPool() {
         shutdown();
     }
 
+    /** Live worker threads still running the worker loop (until join). */
+    int get_live_workers() const { return live_threads.load(std::memory_order_acquire); }
+    /** Workers currently executing a user task (task.func). */
+    int get_active_workers() const { return workers_executing.load(std::memory_order_acquire); }
+    /** Workers not running a task: blocked on queue or between dequeue attempts. */
+    int get_idle_workers() const {
+        const int live = live_threads.load(std::memory_order_acquire);
+        const int busy = workers_executing.load(std::memory_order_acquire);
+        return std::max(0, live - busy);
+    }
+    int get_workers_waiting_on_queue() const {
+        return workers_waiting_on_queue.load(std::memory_order_acquire);
+    }
+
     void shutdown() {
-        if (!running.exchange(false)) {
+        if (shutdown_requested.exchange(true)) {
             return;
         }
 
-        desired_threads.store(0);
+        desired_threads.store(min_threads);
+
         if (manager_started) {
             pthread_join(manager_thread, nullptr);
             manager_started = false;
         }
 
-        // Wake all workers so timed waits unblock promptly.
-        int wake_count = live_threads.load() + 1;
-        for (int i = 0; i < wake_count; ++i) {
+        // Safe termination: wake all queue waiters without relying only on dummy tasks.
+        queue->shutdown_broadcast();
+
+        const int n = live_threads.load(std::memory_order_acquire) + 4;
+        for (int i = 0; i < n; ++i) {
             queue->enqueue_task(task_t{}, false);
         }
 
-        std::lock_guard<std::mutex> lock(threads_mutex);
-        for (pthread_t tid : threads) {
+        std::vector<pthread_t> to_join;
+        {
+            std::lock_guard<std::mutex> lock(threads_mutex);
+            to_join.swap(threads);
+        }
+        for (pthread_t tid : to_join) {
             pthread_join(tid, nullptr);
         }
-        threads.clear();
     }
 
     static void* manager_entry(void* arg) {
@@ -64,26 +96,28 @@ public:
     }
 
     void manager_loop() {
-        while (running) {
+        while (!shutdown_requested.load(std::memory_order_acquire)) {
             const size_t queue_size = queue->size();
-            const int current_live = live_threads.load();
-            int target = desired_threads.load();
+            const int current_live = live_threads.load(std::memory_order_acquire);
+            int target = desired_threads.load(std::memory_order_acquire);
 
             if (queue_size > static_cast<size_t>(current_live) && target < max_threads) {
-                target += 1;  // Ramp up gradually to avoid thread explosion.
+                target += 1;
             } else if (queue_size == 0 && target > min_threads) {
-                target -= 1;  // Ramp down gradually when idle.
+                target -= 1;
             }
 
-            if (target < min_threads && running) target = min_threads;
-            if (target > max_threads) target = max_threads;
-            desired_threads.store(target);
+            if (!shutdown_requested.load(std::memory_order_acquire)) {
+                if (target < min_threads) target = min_threads;
+                if (target > max_threads) target = max_threads;
+                desired_threads.store(target);
 
-            if (running && current_live < target) {
-                spawn_worker();
-                log_message("Auto-scale UP: workers=" + std::to_string(live_threads.load()) +
-                            " target=" + std::to_string(target) +
-                            " queue=" + std::to_string(queue_size));
+                if (current_live < target) {
+                    spawn_worker();
+                    log_message("Auto-scale UP: workers=" + std::to_string(live_threads.load()) +
+                                " target=" + std::to_string(target) +
+                                " queue=" + std::to_string(queue_size));
+                }
             }
 
             std::this_thread::sleep_for(std::chrono::milliseconds(MANAGER_INTERVAL_MS));
@@ -92,12 +126,12 @@ public:
 
     void spawn_worker() {
         pthread_t tid;
-        live_threads.fetch_add(1);
+        live_threads.fetch_add(1, std::memory_order_acq_rel);
         if (pthread_create(&tid, nullptr, &WorkerPool::worker_entry, this) == 0) {
             std::lock_guard<std::mutex> lock(threads_mutex);
             threads.push_back(tid);
         } else {
-            live_threads.fetch_sub(1);
+            live_threads.fetch_sub(1, std::memory_order_acq_rel);
         }
     }
 
@@ -109,27 +143,35 @@ public:
 
     void worker_loop() {
         while (true) {
+            workers_waiting_on_queue.fetch_add(1, std::memory_order_acq_rel);
             task_t task{};
             const bool has_task = queue->dequeue_task_for(&task, IDLE_TIMEOUT_MS);
+            workers_waiting_on_queue.fetch_sub(1, std::memory_order_acq_rel);
 
-            if (!running && !has_task) {
+            if (shutdown_requested.load(std::memory_order_acquire) && !has_task) {
                 break;
             }
 
             if (!has_task) {
-                const int current_live = live_threads.load();
-                const int target = desired_threads.load();
-                if (running && current_live > target && current_live > min_threads) {
+                const int current_live = live_threads.load(std::memory_order_acquire);
+                const int target = desired_threads.load(std::memory_order_acquire);
+                if (!shutdown_requested.load(std::memory_order_acquire) &&
+                    current_live > target && current_live > min_threads) {
                     log_message("Auto-scale DOWN: workers=" + std::to_string(current_live - 1) +
                                 " target=" + std::to_string(target));
-                    break;  // Safe scale-down: worker exits only when idle.
+                    break;
                 }
                 continue;
             }
 
-            if (!running && !task.func) break;
-            if (!task.func) continue;
+            if (shutdown_requested.load(std::memory_order_acquire) && !task.func) {
+                break;
+            }
+            if (!task.func) {
+                continue;
+            }
 
+            workers_executing.fetch_add(1, std::memory_order_acq_rel);
             set_task_status(&task, TASK_RUNNING);
             task.start_time = get_time_ms();
             metrics_record_task_start(metrics);
@@ -148,7 +190,9 @@ public:
             if (task.end_time - task.start_time > task.timeout) {
                 timed_out = true;
                 set_task_status(&task, TASK_FAILED);
-                log_message("Task " + std::to_string(task.id) + " TIMEOUT: duration " + std::to_string(task.end_time - task.start_time) + "ms > " + std::to_string(task.timeout) + "ms");
+                log_message("Task " + std::to_string(task.id) + " TIMEOUT: duration " +
+                            std::to_string(task.end_time - task.start_time) + "ms > " +
+                            std::to_string(task.timeout) + "ms");
             }
             metrics_record_task_end(
                 metrics,
@@ -156,9 +200,10 @@ public:
                 timed_out,
                 task.end_time - task.start_time
             );
+            workers_executing.fetch_sub(1, std::memory_order_acq_rel);
         }
 
-        live_threads.fetch_sub(1);
+        live_threads.fetch_sub(1, std::memory_order_acq_rel);
     }
 
     static uint64_t get_time_ms() {
@@ -175,11 +220,13 @@ private:
     metrics_t* metrics;
     std::vector<pthread_t> threads;
     std::mutex threads_mutex;
-    std::atomic<bool> running;
+    std::atomic<bool> shutdown_requested;
     int min_threads;
     int max_threads;
     std::atomic<int> desired_threads;
     std::atomic<int> live_threads;
-    pthread_t manager_thread;
+    std::atomic<int> workers_executing;
+    std::atomic<int> workers_waiting_on_queue;
+    pthread_t manager_thread{};
     bool manager_started;
 };
