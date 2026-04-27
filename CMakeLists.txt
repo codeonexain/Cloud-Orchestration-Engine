@@ -1,25 +1,23 @@
-cmake_minimum_required(VERSION 3.10)
-project(TaskOrchestrator)
+cmake_minimum_required(VERSION 3.16)
+project(TaskOrchestrator LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Add cpp-httplib (assume as submodule or system install)
-# add_subdirectory(external/cpp-httplib)
-# include_directories(external/cpp-httplib)
-
-include_directories(include)
-
-file(GLOB SOURCES
-    src/scheduler/*.c
-    src/worker/*.c
-    src/logging/*.c
-    src/metrics/*.c
-    src/event_stream/*.c
-    src/dashboard/*.c
-    src/api/*.cpp
-    src/api/*.c
-    main.c
+add_executable(orchestrator
+    main.cpp
+    src/task.cpp
+    src/scheduler/priority_queue.cpp
+    src/logging/logger.cpp
+    src/event_stream/event_stream.cpp
+    src/metrics/metrics_engine.cpp
+    src/watchdog/running_tasks_monitor.cpp
+    src/api/api_server.cpp
+    external/mongoose.c
 )
 
-add_executable(orchestrator ${SOURCES})
-# target_link_libraries(orchestrator PRIVATE httplib)
+target_include_directories(orchestrator PRIVATE include external)
+
+if (WIN32)
+    target_link_libraries(orchestrator PRIVATE ws2_32)
+endif()

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { TopBar } from './components/TopBar';
 import { LeftPanel } from './components/LeftPanel';
 import { TaskGraph } from './components/TaskGraph';
@@ -47,198 +47,206 @@ interface Alert {
 }
 
 export default function App() {
+  const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '/api';
+  const WS_URL = import.meta.env.VITE_WS_URL
+    ?? `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/ws`;
   const [tasks, setTasks] = useState<Task[]>([]);
   const [workers, setWorkers] = useState<Worker[]>([]);
-  const [heatmapData, setHeatmapData] = useState<number[][]>([]);
+  const [heatmapData, setHeatmapData] = useState<number[][]>(
+    Array.from({ length: 6 }, () => Array.from({ length: 5 }, () => 0)),
+  );
   const [throughput, setThroughput] = useState<MetricPoint[]>([]);
   const [queueDepth, setQueueDepth] = useState<MetricPoint[]>([]);
   const [workerUtilization, setWorkerUtilization] = useState<{ idle: number; busy: number; overloaded: number }[]>([]);
   const [events, setEvents] = useState<SystemEvent[]>([]);
   const [alerts, setAlerts] = useState<Alert[]>([]);
-  const [insights, setInsights] = useState<string[]>([]);
+  const [insights, setInsights] = useState<string[]>(['Connecting to orchestrator runtime...']);
   const [liveMode, setLiveMode] = useState(true);
   const [totalTasks, setTotalTasks] = useState(0);
+  const [priorityRange, setPriorityRange] = useState<[number, number]>([0, 10]);
+  const [taskTypes, setTaskTypes] = useState<string[]>(['batch', 'realtime', 'system']);
+  const [timeWindow, setTimeWindow] = useState('1m');
+  const wsRef = useRef<WebSocket | null>(null);
+  const lastCompletedRef = useRef(0);
+  const lastPollAtRef = useRef(Date.now());
+
+  const windowPoints = useMemo(() => {
+    if (timeWindow === '5m') return 300;
+    if (timeWindow === '1h') return 600;
+    return 60;
+  }, [timeWindow]);
+
+  const hashCoordinate = (id: string, salt: number) => {
+    let hash = salt;
+    for (let i = 0; i < id.length; i += 1) hash = (hash * 31 + id.charCodeAt(i)) % 9973;
+    return (hash % 1000) / 1000;
+  };
+
+  const pushEvent = (type: string, severity: SystemEvent['severity'], message: string, timestamp = Date.now()) => {
+    setEvents(prev => [{ id: `E-${timestamp}-${Math.random().toString(36).slice(2, 7)}`, type, severity, timestamp, message }, ...prev].slice(0, 100));
+  };
+
+  const post = async (path: string, body?: unknown) => {
+    const response = await fetch(`${API_BASE_URL}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!response.ok) throw new Error(await response.text());
+    return response.json().catch(() => ({}));
+  };
 
   useEffect(() => {
-    const initialWorkers: Worker[] = Array.from({ length: 12 }, (_, i) => ({
-      id: `W-${(i + 1).toString().padStart(3, '0')}`,
-      state: 'idle',
-      cpuUsage: Math.random() * 30,
-      memoryUsage: Math.random() * 40,
-      load: 0
-    }));
-    setWorkers(initialWorkers);
+    const severityFromType = (eventType: number): SystemEvent['severity'] => {
+      if (eventType === 4 || eventType === 10) return 'error';
+      if (eventType === 7 || eventType === 9) return 'warning';
+      return 'info';
+    };
 
-    const initialHeatmap = Array.from({ length: 6 }, () =>
-      Array.from({ length: 5 }, () => Math.random() * 60)
-    );
-    setHeatmapData(initialHeatmap);
+    const typeName = (eventType: number) => {
+      const lookup: Record<number, string> = {
+        1: 'task.enqueued',
+        2: 'task.started',
+        3: 'task.completed',
+        4: 'task.failed',
+        5: 'worker.started',
+        6: 'worker.idle',
+        7: 'worker.stopped',
+        8: 'metric.update',
+        9: 'log.message',
+        10: 'monitor.anomaly',
+      };
+      return lookup[eventType] ?? `event.${eventType}`;
+    };
 
-    setInsights([
-      'System operating within normal parameters',
-      'Worker scaling threshold at 75% utilization',
-      'Auto-scaling enabled for worker pool'
-    ]);
-  }, []);
+    if (!liveMode) {
+      wsRef.current?.close();
+      wsRef.current = null;
+      return;
+    }
 
-  useEffect(() => {
-    if (!liveMode) return;
+    const ws = new WebSocket(WS_URL);
+    wsRef.current = ws;
+    ws.onopen = () => setInsights(['Connected to WebSocket event stream', 'Runtime data is live', 'HTTP snapshots enabled']);
+    ws.onmessage = (message) => {
+      try {
+        const parsed = JSON.parse(message.data as string) as { type: number; timestamp: number; id: number; data: string };
+        const name = typeName(parsed.type);
+        const severity = severityFromType(parsed.type);
+        const timestampMs = parsed.timestamp > 1_000_000_000_000 ? parsed.timestamp : parsed.timestamp * 1000;
+        pushEvent(name, severity, parsed.data || `${name}#${parsed.id}`, timestampMs);
 
-    const interval = setInterval(() => {
-      setTasks(prev => {
-        const newTasks = [...prev];
-
-        if (Math.random() > 0.3) {
-          const newTask: Task = {
-            id: `T-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
-            status: 'queued',
-            x: Math.random(),
-            y: Math.random(),
-            priority: Math.floor(Math.random() * 11),
-            createdAt: Date.now()
-          };
-          newTasks.push(newTask);
+        if (parsed.type === 1) {
+          const id = String(parsed.id);
+          const priority = Number((parsed.data.match(/priority=(\d+)/) ?? [])[1] ?? 5);
+          setTasks(prev => [{ id, status: 'queued', x: hashCoordinate(id, 17), y: hashCoordinate(id, 29), priority, createdAt: Date.now() }, ...prev].slice(0, 180));
           setTotalTasks(t => t + 1);
-
-          setEvents(prev => [{
-            id: `E-${Date.now()}`,
-            type: 'task.created',
-            severity: 'info',
-            timestamp: Date.now(),
-            message: `Task ${newTask.id} created with priority ${newTask.priority}`
-          }, ...prev].slice(0, 50));
+        } else if (parsed.type === 2) {
+          setTasks(prev => prev.map(t => (t.id === String(parsed.id) ? { ...t, status: 'running' } : t)));
+        } else if (parsed.type === 3 || parsed.type === 4) {
+          setTasks(prev => prev.map(t => (t.id === String(parsed.id) ? { ...t, status: parsed.type === 3 ? 'completed' : 'failed' } : t)));
+        } else if (parsed.type === 10) {
+          setAlerts(prev => [{ id: `A-${Date.now()}`, type: 'monitor.anomaly', message: parsed.data || 'Anomaly detected', severity: 'error' }, ...prev].slice(0, 8));
         }
-
-        return newTasks
-          .map(task => {
-            if (task.status === 'queued') {
-              const availableWorker = workers.find(w => w.state === 'idle');
-              if (availableWorker && Math.random() > 0.5) {
-                setWorkers(w => w.map(worker =>
-                  worker.id === availableWorker.id
-                    ? { ...worker, state: 'busy', currentTaskId: task.id }
-                    : worker
-                ));
-                return { ...task, status: 'running' as const, workerId: availableWorker.id };
-              }
-            } else if (task.status === 'running') {
-              if (Math.random() > 0.7) {
-                const finalStatus = Math.random() > 0.9 ? 'failed' : 'completed';
-                if (task.workerId) {
-                  setWorkers(w => w.map(worker =>
-                    worker.id === task.workerId
-                      ? { ...worker, state: 'idle', currentTaskId: undefined }
-                      : worker
-                  ));
-                }
-
-                setEvents(prev => [{
-                  id: `E-${Date.now()}`,
-                  type: finalStatus === 'failed' ? 'task.failed' : 'task.completed',
-                  severity: finalStatus === 'failed' ? 'error' : 'info',
-                  timestamp: Date.now(),
-                  message: `Task ${task.id} ${finalStatus}`
-                }, ...prev].slice(0, 50));
-
-                return { ...task, status: finalStatus as const };
-              }
-            } else if (task.status === 'completed' || task.status === 'failed') {
-              if (Date.now() - task.createdAt > 5000) {
-                return null;
-              }
-            }
-            return task;
-          })
-          .filter((t): t is Task => t !== null)
-          .slice(0, 100);
-      });
-
-      setWorkers(prev => prev.map(worker => ({
-        ...worker,
-        cpuUsage: worker.state === 'busy'
-          ? Math.min(95, worker.cpuUsage + (Math.random() - 0.3) * 10)
-          : Math.max(5, worker.cpuUsage - Math.random() * 5),
-        memoryUsage: worker.state === 'busy'
-          ? Math.min(90, worker.memoryUsage + (Math.random() - 0.4) * 8)
-          : Math.max(10, worker.memoryUsage - Math.random() * 3),
-        state: worker.cpuUsage > 85 ? 'overloaded' : worker.state
-      })));
-
-      const currentThroughput = Math.random() * 50 + 20;
-      const currentQueueDepth = tasks.filter(t => t.status === 'queued').length;
-
-      setThroughput(prev => [...prev.slice(-60), {
-        timestamp: Date.now(),
-        value: currentThroughput
-      }]);
-
-      setQueueDepth(prev => [...prev.slice(-60), {
-        timestamp: Date.now(),
-        value: currentQueueDepth
-      }]);
-
-      const idle = workers.filter(w => w.state === 'idle').length;
-      const busy = workers.filter(w => w.state === 'busy').length;
-      const overloaded = workers.filter(w => w.state === 'overloaded').length;
-
-      setWorkerUtilization(prev => [...prev.slice(-60), { idle, busy, overloaded }]);
-
-      if (currentQueueDepth > 50) {
-        setAlerts(prev => {
-          const exists = prev.find(a => a.type === 'queue_backlog');
-          if (!exists) {
-            return [...prev, {
-              id: `A-${Date.now()}`,
-              type: 'queue_backlog',
-              message: `Queue depth critical: ${currentQueueDepth} tasks waiting`,
-              severity: 'critical' as const
-            }];
-          }
-          return prev;
-        });
-        setInsights(prev => {
-          if (!prev.includes('Queue overflow predicted in ~45s at current rate')) {
-            return ['Queue overflow predicted in ~45s at current rate', ...prev.slice(0, 2)];
-          }
-          return prev;
-        });
-      } else {
-        setAlerts(prev => prev.filter(a => a.type !== 'queue_backlog'));
+      } catch {
+        pushEvent('stream.parse_error', 'warning', 'Unable to parse event payload');
       }
+    };
+    ws.onerror = () => pushEvent('stream.error', 'error', 'WebSocket connection error');
+    ws.onclose = () => pushEvent('stream.closed', 'warning', 'WebSocket disconnected');
+    return () => ws.close();
+  }, [liveMode, WS_URL]);
 
-      if (overloaded > 3) {
-        setAlerts(prev => {
-          const exists = prev.find(a => a.type === 'worker_saturation');
-          if (!exists) {
-            return [...prev, {
-              id: `A-${Date.now()}`,
-              type: 'worker_saturation',
-              message: `${overloaded} workers overloaded`,
-              severity: 'warning' as const
-            }];
-          }
-          return prev;
+  useEffect(() => {
+    let mounted = true;
+    const poll = async () => {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 2000);
+      try {
+        const [metricsRes, queueRes, workersRes] = await Promise.all([
+          fetch(`${API_BASE_URL}/metrics`, { signal: controller.signal }),
+          fetch(`${API_BASE_URL}/queue`, { signal: controller.signal }),
+          fetch(`${API_BASE_URL}/workers`, { signal: controller.signal }),
+        ]);
+        if (!metricsRes.ok || !queueRes.ok || !workersRes.ok) throw new Error('snapshot unavailable');
+        const metrics = await metricsRes.json();
+        const queue = await queueRes.json();
+        const workersSummary = await workersRes.json();
+        if (!mounted) return;
+
+        const now = Date.now();
+        const completed = Number(metrics.tasksCompleted ?? 0);
+        const deltaCompleted = Math.max(0, completed - lastCompletedRef.current);
+        const deltaSeconds = Math.max(0.2, (now - lastPollAtRef.current) / 1000);
+        const instantThroughput = deltaCompleted / deltaSeconds;
+        lastCompletedRef.current = completed;
+        lastPollAtRef.current = now;
+
+        setTotalTasks(Number(metrics.tasksStarted ?? 0));
+        setThroughput(prev => [...prev.slice(-(windowPoints - 1)), { timestamp: now, value: instantThroughput }]);
+        setQueueDepth(prev => [...prev.slice(-(windowPoints - 1)), { timestamp: Date.now(), value: Number(queue.size ?? 0) }]);
+
+        const live = Number(workersSummary.live ?? 0);
+        const active = Number(workersSummary.active ?? 0);
+        const overloaded = Math.max(0, active - Math.ceil(live * 0.7));
+        const generatedWorkers: Worker[] = Array.from({ length: live }, (_, i) => {
+          const busy = i < active;
+          const isOverloaded = i < overloaded;
+          return {
+            id: `W-${String(i + 1).padStart(3, '0')}`,
+            state: isOverloaded ? 'overloaded' : busy ? 'busy' : 'idle',
+            cpuUsage: isOverloaded ? 92 : busy ? 70 : 25,
+            memoryUsage: isOverloaded ? 88 : busy ? 62 : 32,
+            load: busy ? 70 : 20,
+          };
         });
-      } else {
-        setAlerts(prev => prev.filter(a => a.type !== 'worker_saturation'));
+        setWorkers(generatedWorkers);
+        setWorkerUtilization(prev => [...prev.slice(-(windowPoints - 1)), { idle: Math.max(0, live - active), busy: Math.max(0, active - overloaded), overloaded }]);
+
+        setHeatmapData(Array.from({ length: 6 }, (_, row) =>
+          Array.from({ length: 5 }, (_, col) => {
+            const pressure = Number(queue.size ?? 0) * (1 + row * 0.12) + col * 6 + overloaded * 10;
+            return Math.max(0, Math.min(100, pressure));
+          }),
+        ));
+
+        const nextAlerts: Alert[] = [];
+        if (Number(queue.size ?? 0) > 60) nextAlerts.push({ id: 'queue_backlog', type: 'queue_backlog', message: `Queue depth is ${queue.size}`, severity: 'critical' });
+        if (overloaded > 0) nextAlerts.push({ id: 'worker_saturation', type: 'worker_saturation', message: `${overloaded} workers overloaded`, severity: 'warning' });
+        if (Number(metrics.tasksTimedOut ?? 0) > 0) nextAlerts.push({ id: 'watchdog_timeouts', type: 'watchdog_timeouts', message: `${metrics.tasksTimedOut} timed out tasks`, severity: 'error' });
+        setAlerts(nextAlerts);
+        setInsights([
+          'Connected to orchestrator runtime',
+          `Queue depth: ${Number(queue.size ?? 0)} | Live workers: ${live}`,
+          `Completed: ${Number(metrics.tasksCompleted ?? 0)} | Failed: ${Number(metrics.tasksFailed ?? 0)}`,
+        ]);
+      } catch {
+        if (mounted) setInsights(['API not reachable at ' + API_BASE_URL, 'Start orchestrator.exe before dashboard', 'Live controls require /control endpoints']);
+      } finally {
+        window.clearTimeout(timer);
       }
+    };
 
-      setHeatmapData(prev => prev.map(row =>
-        row.map(val => Math.max(0, Math.min(100, val + (Math.random() - 0.5) * 20)))
-      ));
+    poll();
+    const id = window.setInterval(poll, 1000);
+    return () => {
+      mounted = false;
+      window.clearInterval(id);
+    };
+  }, [API_BASE_URL, windowPoints]);
 
-    }, 1000);
+  const visibleTasks = useMemo(
+    () => tasks.filter(t => t.priority >= priorityRange[0] && t.priority <= priorityRange[1]).slice(0, 120),
+    [tasks, priorityRange, taskTypes],
+  );
 
-    return () => clearInterval(interval);
-  }, [liveMode, tasks.length, workers]);
-
-  const runningCount = tasks.filter(t => t.status === 'running').length;
-  const queuedCount = tasks.filter(t => t.status === 'queued').length;
-  const failedCount = tasks.filter(t => t.status === 'failed').length;
+  const runningCount = visibleTasks.filter(t => t.status === 'running').length;
+  const queuedCount = visibleTasks.filter(t => t.status === 'queued').length;
+  const failedCount = visibleTasks.filter(t => t.status === 'failed').length;
   const currentThroughput = throughput[throughput.length - 1]?.value || 0;
   const activeWorkers = workers.filter(w => w.state !== 'idle').length;
-  const avgUtilization = workers.reduce((sum, w) => sum + w.cpuUsage, 0) / workers.length;
-  const systemLoad = Math.min(100, (activeWorkers / workers.length) * 100 + avgUtilization / 3);
+  const avgUtilization = workers.length > 0 ? workers.reduce((sum, w) => sum + w.cpuUsage, 0) / workers.length : 0;
+  const systemLoad = workers.length > 0 ? Math.min(100, (activeWorkers / workers.length) * 100 + avgUtilization / 3) : 0;
 
   const healthStatus: 'healthy' | 'warning' | 'critical' =
     systemLoad > 80 ? 'critical' :
@@ -267,57 +275,29 @@ export default function App() {
 
         <div className="flex-1 flex overflow-hidden">
           <LeftPanel
-            onPriorityChange={() => {}}
-            onTaskTypeChange={() => {}}
-            onTimeWindowChange={() => {}}
+            onPriorityChange={(min, max) => setPriorityRange([min, max])}
+            onTaskTypeChange={(types) => setTaskTypes(types)}
+            onTimeWindowChange={(window) => setTimeWindow(window)}
             onLiveModeToggle={() => setLiveMode(!liveMode)}
-            onForceScaleUp={() => {
-              setWorkers(prev => [...prev, {
-                id: `W-${(prev.length + 1).toString().padStart(3, '0')}`,
-                state: 'scaling',
-                cpuUsage: 0,
-                memoryUsage: 0,
-                load: 0
-              }]);
-              setEvents(prev => [{
-                id: `E-${Date.now()}`,
-                type: 'worker.scaled_up',
-                severity: 'info',
-                timestamp: Date.now(),
-                message: 'New worker added to cluster'
-              }, ...prev].slice(0, 50));
+            onForceScaleUp={() => post('/control/scale_up').then(() => pushEvent('worker.scaled_up', 'info', 'Scale up requested')).catch(() => pushEvent('worker.scale_failed', 'error', 'Scale up request failed'))}
+            onForceScaleDown={() => post('/control/scale_down').then(() => pushEvent('worker.scaled_down', 'warning', 'Scale down requested')).catch(() => pushEvent('worker.scale_failed', 'error', 'Scale down request failed'))}
+            onPauseScheduler={async () => {
+              try {
+                const health = await fetch(`${API_BASE_URL}/health`).then(r => r.json());
+                const nextPath = health.schedulerPaused ? '/control/resume' : '/control/pause';
+                await post(nextPath);
+                pushEvent('scheduler.toggle', 'warning', `Scheduler ${health.schedulerPaused ? 'resumed' : 'paused'}`);
+              } catch {
+                pushEvent('scheduler.toggle_failed', 'error', 'Unable to toggle scheduler');
+              }
             }}
-            onForceScaleDown={() => {
-              setWorkers(prev => prev.slice(0, -1));
-              setEvents(prev => [{
-                id: `E-${Date.now()}`,
-                type: 'worker.scaled_down',
-                severity: 'warning',
-                timestamp: Date.now(),
-                message: 'Worker removed from cluster'
-              }, ...prev].slice(0, 50));
-            }}
-            onPauseScheduler={() => {
-              setLiveMode(!liveMode);
-            }}
-            onInjectLoad={() => {
-              const newTasks = Array.from({ length: 20 }, (_, i) => ({
-                id: `T-INJECT-${Date.now()}-${i}`,
-                status: 'queued' as const,
-                x: Math.random(),
-                y: Math.random(),
-                priority: Math.floor(Math.random() * 11),
-                createdAt: Date.now()
-              }));
-              setTasks(prev => [...prev, ...newTasks]);
-              setTotalTasks(t => t + 20);
-            }}
+            onInjectLoad={() => post('/control/inject', { count: 20 }).then(() => pushEvent('task.inject', 'info', 'Injected 20 synthetic tasks')).catch(() => pushEvent('task.inject_failed', 'error', 'Inject request failed'))}
             liveMode={liveMode}
           />
 
           <div className="flex-1 p-4 space-y-4 overflow-y-auto">
             <div className="h-[400px]">
-              <TaskGraph tasks={tasks} />
+              <TaskGraph tasks={visibleTasks} />
             </div>
 
             <div className="grid grid-cols-2 gap-4">

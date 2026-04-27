@@ -1,3 +1,5 @@
+import { useState } from 'react';
+
 interface LeftPanelProps {
   onPriorityChange: (min: number, max: number) => void;
   onTaskTypeChange: (types: string[]) => void;
@@ -21,6 +23,8 @@ export function LeftPanel({
   onInjectLoad,
   liveMode
 }: LeftPanelProps) {
+  const taskTypes = ['batch', 'realtime', 'system'];
+  const [selectedTaskTypes, setSelectedTaskTypes] = useState<string[]>(taskTypes);
   return (
     <div className="w-64 bg-[#0B0F1A]/60 backdrop-blur-xl border-r border-cyan-500/20 p-4 space-y-6 overflow-y-auto">
       <div className="space-y-3">
@@ -44,9 +48,20 @@ export function LeftPanel({
         <div className="space-y-2">
           <label className="text-xs text-gray-400">Task Type</label>
           <div className="space-y-1">
-            {['batch', 'realtime', 'system'].map(type => (
+            {taskTypes.map(type => (
               <label key={type} className="flex items-center gap-2 text-sm text-gray-300 hover:text-cyan-400 cursor-pointer">
-                <input type="checkbox" defaultChecked className="accent-cyan-500" />
+                <input
+                  type="checkbox"
+                  defaultChecked
+                  className="accent-cyan-500"
+                  onChange={(e) => {
+                    const enabled = e.target.checked
+                      ? Array.from(new Set([...selectedTaskTypes, type]))
+                      : selectedTaskTypes.filter(candidate => candidate !== type);
+                    setSelectedTaskTypes(enabled);
+                    onTaskTypeChange(enabled);
+                  }}
+                />
                 <span>{type}</span>
               </label>
             ))}

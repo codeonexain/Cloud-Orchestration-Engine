@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <thread>
 #include <chrono>
+#include <cstdio>
 #include "../../include/task.h"
 #include "../metrics/metrics_engine.h"
 #include "../scheduler/priority_queue.h"
@@ -60,6 +61,23 @@ public:
     }
     int get_workers_waiting_on_queue() const {
         return workers_waiting_on_queue.load(std::memory_order_acquire);
+    }
+    bool is_paused() const { return scheduler_paused.load(std::memory_order_acquire); }
+    void set_paused(bool paused) { scheduler_paused.store(paused, std::memory_order_release); }
+    bool request_scale_up() {
+        int target = desired_threads.load(std::memory_order_acquire);
+        if (target >= max_threads) return false;
+        desired_threads.store(target + 1, std::memory_order_release);
+        if (live_threads.load(std::memory_order_acquire) < desired_threads.load(std::memory_order_acquire)) {
+            spawn_worker();
+        }
+        return true;
+    }
+    bool request_scale_down() {
+        int target = desired_threads.load(std::memory_order_acquire);
+        if (target <= min_threads) return false;
+        desired_threads.store(target - 1, std::memory_order_release);
+        return true;
     }
 
     void shutdown() {
@@ -138,6 +156,12 @@ public:
         if (pthread_create(&tid, nullptr, &WorkerPool::worker_entry, this) == 0) {
             std::lock_guard<std::mutex> lock(threads_mutex);
             threads.push_back(tid);
+            event_t ev{};
+            ev.type = EVENT_WORKER_STARTED;
+            ev.timestamp = get_time_ms();
+            ev.id = reinterpret_cast<uint64_t>(tid);
+            snprintf(ev.data, EVENT_DATA_SIZE, "live_workers=%d", live_threads.load(std::memory_order_acquire));
+            log_event_t(&ev);
         } else {
             live_threads.fetch_sub(1, std::memory_order_acq_rel);
         }
@@ -151,6 +175,11 @@ public:
 
     void worker_loop() {
         while (true) {
+            if (scheduler_paused.load(std::memory_order_acquire) &&
+                !shutdown_requested.load(std::memory_order_acquire)) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                continue;
+            }
             workers_waiting_on_queue.fetch_add(1, std::memory_order_acq_rel);
             task_t task{};
             const bool has_task = queue->dequeue_task_for(&task, IDLE_TIMEOUT_MS);
@@ -236,6 +265,13 @@ public:
             workers_executing.fetch_sub(1, std::memory_order_acq_rel);
         }
 
+        event_t stop_ev{};
+        stop_ev.type = EVENT_WORKER_STOPPED;
+        stop_ev.timestamp = get_time_ms();
+        stop_ev.id = 0;
+        snprintf(stop_ev.data, EVENT_DATA_SIZE, "live_workers=%d",
+                 live_threads.load(std::memory_order_acquire) - 1);
+        log_event_t(&stop_ev);
         live_threads.fetch_sub(1, std::memory_order_acq_rel);
     }
 
@@ -260,6 +296,7 @@ private:
     std::atomic<int> live_threads;
     std::atomic<int> workers_executing;
     std::atomic<int> workers_waiting_on_queue;
+    std::atomic<bool> scheduler_paused{false};
     pthread_t manager_thread{};
     bool manager_started;
     std::unique_ptr<RunningTasksMonitor> task_watchdog_;

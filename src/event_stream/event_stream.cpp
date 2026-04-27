@@ -50,7 +50,14 @@ static std::string event_to_json(const event_t* ev) {
 // --- WebSocket event handler ---
 static void ws_handler(struct mg_connection* c, int ev, void* ev_data) {
 	(void)ev_data;
-	if (ev == MG_EV_WS_OPEN) {
+	if (ev == MG_EV_HTTP_MSG) {
+		auto* hm = static_cast<mg_http_message*>(ev_data);
+		if (mg_match(hm->uri, mg_str("/ws"), nullptr)) {
+			mg_ws_upgrade(c, hm, nullptr);
+		} else {
+			mg_http_reply(c, 404, "", "Not found\n");
+		}
+	} else if (ev == MG_EV_WS_OPEN) {
 		// New client
 		auto* client = new ws_client{c};
 		{
@@ -76,7 +83,7 @@ static void ws_handler(struct mg_connection* c, int ev, void* ev_data) {
 static void server_loop() {
 	mg_mgr_init(&mgr);
 	char addr[32];
-	snprintf(addr, sizeof(addr), "ws://0.0.0.0:%d", ws_port);
+	snprintf(addr, sizeof(addr), "http://0.0.0.0:%d", ws_port);
 	mg_http_listen(&mgr, addr, ws_handler, nullptr);
 	while (running.load()) {
 		// Broadcast events
