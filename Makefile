@@ -44,13 +44,16 @@ run-test-cpp: test-cpp
 	./$(TEST_CPP_TARGET)
 CXX = g++
 CXXFLAGS = -Iinclude -pthread -std=c++17 -Wall -Wextra -O2
+
+# Add Mongoose source for WebSocket server
 SRC_CPP = \
 	main.cpp \
 	src/task.cpp \
 	src/scheduler/priority_queue.cpp \
 	src/logging/logger.cpp \
 	src/metrics/metrics_engine.cpp \
-	src/watchdog/running_tasks_monitor.cpp
+	src/watchdog/running_tasks_monitor.cpp \
+	external/mongoose.c
 
 OBJ = $(SRC_CPP:.cpp=.o)
 TARGET = orchestrator

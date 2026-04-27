@@ -1,5 +1,6 @@
 #include "metrics_engine.h"
-
+#include "event.h"
+#include "src/logging/logger.h"
 #include <sstream>
 
 static uint64_t now_ms() {
@@ -36,6 +37,13 @@ void metrics_record_task_start(metrics_t* metrics) {
         metrics->first_task_start_ms = now_ms();
     }
     pthread_mutex_unlock(&metrics->mutex);
+    // Emit event
+    event_t ev{};
+    ev.type = EVENT_METRIC_UPDATE;
+    ev.timestamp = now_ms();
+    ev.id = 0;
+    snprintf(ev.data, EVENT_DATA_SIZE, "tasks_started=%llu", (unsigned long long)metrics->tasks_started);
+    log_event_t(&ev);
 }
 
 void metrics_record_task_end(metrics_t* metrics, bool successful, bool timed_out, uint64_t execution_time_ms) {
@@ -52,6 +60,15 @@ void metrics_record_task_end(metrics_t* metrics, bool successful, bool timed_out
     }
     metrics->last_task_end_ms = now_ms();
     pthread_mutex_unlock(&metrics->mutex);
+    // Emit event
+    #include "event.h"
+    #include "src/logging/logger.h"
+    event_t ev{};
+    ev.type = EVENT_METRIC_UPDATE;
+    ev.timestamp = now_ms();
+    ev.id = 0;
+    snprintf(ev.data, EVENT_DATA_SIZE, "completed=%llu failed=%llu timed_out=%llu", (unsigned long long)metrics->tasks_completed, (unsigned long long)metrics->tasks_failed, (unsigned long long)metrics->tasks_timed_out);
+    log_event_t(&ev);
 }
 
 void metrics_record_queue_enqueue(metrics_t* metrics) {
@@ -59,6 +76,15 @@ void metrics_record_queue_enqueue(metrics_t* metrics) {
     pthread_mutex_lock(&metrics->mutex);
     metrics->queue_enqueued++;
     pthread_mutex_unlock(&metrics->mutex);
+    // Emit event
+    #include "event.h"
+    #include "src/logging/logger.h"
+    event_t ev{};
+    ev.type = EVENT_METRIC_UPDATE;
+    ev.timestamp = now_ms();
+    ev.id = 0;
+    snprintf(ev.data, EVENT_DATA_SIZE, "queue_enqueued=%llu", (unsigned long long)metrics->queue_enqueued);
+    log_event_t(&ev);
 }
 
 void metrics_record_queue_dequeue(metrics_t* metrics) {
@@ -66,6 +92,15 @@ void metrics_record_queue_dequeue(metrics_t* metrics) {
     pthread_mutex_lock(&metrics->mutex);
     metrics->queue_dequeued++;
     pthread_mutex_unlock(&metrics->mutex);
+    // Emit event
+    #include "event.h"
+    #include "src/logging/logger.h"
+    event_t ev{};
+    ev.type = EVENT_METRIC_UPDATE;
+    ev.timestamp = now_ms();
+    ev.id = 0;
+    snprintf(ev.data, EVENT_DATA_SIZE, "queue_dequeued=%llu", (unsigned long long)metrics->queue_dequeued);
+    log_event_t(&ev);
 }
 
 void metrics_record_watchdog_proactive(metrics_t* metrics) {

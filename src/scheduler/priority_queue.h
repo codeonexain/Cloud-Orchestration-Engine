@@ -38,8 +38,15 @@ public:
         entries.push_back(entry);
         if (track_activity && task.func != nullptr) {
             metrics_record_queue_enqueue(metrics);
+            // Emit event
+            event_t ev{};
+            ev.type = EVENT_TASK_ENQUEUED;
+            ev.timestamp = entry.enqueued_at_ms;
+            ev.id = task.id;
+            snprintf(ev.data, EVENT_DATA_SIZE, "priority=%d", task.priority);
+            log_event_t(&ev);
         }
-        pthread_cond_signal(&cond); 
+        pthread_cond_signal(&cond);
         pthread_mutex_unlock(&mutex);
     }
     task_t dequeue_task() {

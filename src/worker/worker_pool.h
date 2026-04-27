@@ -19,7 +19,7 @@
  * Termination: shutdown_requested is set once; queue is broadcast-woken; workers drain
  * or exit idle. Every pthread_create is matched by exactly one pthread_join in shutdown()
  * (joinable threads, never detached) to avoid zombie/unjoined threads.
- */
+ **/
 class WorkerPool {
 public:
     WorkerPool(TaskPriorityQueue* queue, int num_threads, metrics_t* metrics = nullptr)

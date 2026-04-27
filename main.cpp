@@ -7,6 +7,7 @@
 #include "src/logging/logger.h"
 #include <thread>
 #include <chrono>
+#include "src/monitoring/monitoring_thread.h"
 
 // Example task function
 void example_task(void* arg) {
@@ -16,12 +17,15 @@ void example_task(void* arg) {
 }
 
 int main() {
+	init_logger();
 	TaskPriorityQueue queue;
 	metrics_t metrics;
 	metrics_init(&metrics);
 	queue.set_metrics(&metrics);
 	int num_workers = 4;
 	WorkerPool pool(&queue, num_workers, &metrics);
+	MonitoringThread monitor(&pool, &queue, &metrics, 1000); // 1s interval
+	monitor.start();
 
 	// Enqueue 10 tasks
 	int ids[10];
@@ -43,9 +47,11 @@ int main() {
 		std::this_thread::sleep_for(std::chrono::milliseconds(100));
 	}
 
+	monitor.stop();
 	pool.shutdown();
 	log_message(metrics_to_string(&metrics));
 	metrics_destroy(&metrics);
+	shutdown_logger();
 	std::cout << "All tasks processed. Exiting.\n";
 	return 0;
 }
