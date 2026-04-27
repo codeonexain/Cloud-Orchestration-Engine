@@ -46,6 +46,15 @@ interface Alert {
   severity: 'warning' | 'error' | 'critical';
 }
 
+interface TaskResult {
+  taskId: number;
+  taskType: string;
+  status: string;
+  result: string;
+  createdAtMs: number;
+  endedAtMs: number;
+}
+
 export default function App() {
   const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '/api';
   const WS_URL = import.meta.env.VITE_WS_URL
@@ -61,6 +70,7 @@ export default function App() {
   const [events, setEvents] = useState<SystemEvent[]>([]);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [insights, setInsights] = useState<string[]>(['Connecting to orchestrator runtime...']);
+  const [taskResults, setTaskResults] = useState<TaskResult[]>([]);
   const [liveMode, setLiveMode] = useState(true);
   const [totalTasks, setTotalTasks] = useState(0);
   const [priorityRange, setPriorityRange] = useState<[number, number]>([0, 10]);
@@ -94,6 +104,21 @@ export default function App() {
     });
     if (!response.ok) throw new Error(await response.text());
     return response.json().catch(() => ({}));
+  };
+
+  const submitTask = async (payload: {
+    taskType: 'sleep' | 'cpu_burst' | 'io_sim';
+    priority: number;
+    runtimeMs: number;
+    timeoutMs: number;
+    params?: { cpuIterations?: number; ioSizeKb?: number };
+  }) => {
+    const response = await post('/task', payload) as { accepted?: boolean; task?: TaskResult; error?: string };
+    if (!response.accepted || !response.task) {
+      throw new Error(response.error ?? 'Task submission rejected');
+    }
+    setTaskResults(prev => [response.task!, ...prev].slice(0, 50));
+    pushEvent('task.submitted', 'info', `Task #${response.task.taskId} (${response.task.taskType}) accepted`);
   };
 
   useEffect(() => {
@@ -163,15 +188,17 @@ export default function App() {
       const controller = new AbortController();
       const timer = window.setTimeout(() => controller.abort(), 2000);
       try {
-        const [metricsRes, queueRes, workersRes] = await Promise.all([
+        const [metricsRes, queueRes, workersRes, tasksRes] = await Promise.all([
           fetch(`${API_BASE_URL}/metrics`, { signal: controller.signal }),
           fetch(`${API_BASE_URL}/queue`, { signal: controller.signal }),
           fetch(`${API_BASE_URL}/workers`, { signal: controller.signal }),
+          fetch(`${API_BASE_URL}/tasks?limit=20`, { signal: controller.signal }),
         ]);
-        if (!metricsRes.ok || !queueRes.ok || !workersRes.ok) throw new Error('snapshot unavailable');
+        if (!metricsRes.ok || !queueRes.ok || !workersRes.ok || !tasksRes.ok) throw new Error('snapshot unavailable');
         const metrics = await metricsRes.json();
         const queue = await queueRes.json();
         const workersSummary = await workersRes.json();
+        const tasksPayload = await tasksRes.json() as { tasks?: TaskResult[] };
         if (!mounted) return;
 
         const now = Date.now();
@@ -215,6 +242,7 @@ export default function App() {
         if (overloaded > 0) nextAlerts.push({ id: 'worker_saturation', type: 'worker_saturation', message: `${overloaded} workers overloaded`, severity: 'warning' });
         if (Number(metrics.tasksTimedOut ?? 0) > 0) nextAlerts.push({ id: 'watchdog_timeouts', type: 'watchdog_timeouts', message: `${metrics.tasksTimedOut} timed out tasks`, severity: 'error' });
         setAlerts(nextAlerts);
+        setTaskResults((tasksPayload.tasks ?? []).slice(0, 20));
         setInsights([
           'Connected to orchestrator runtime',
           `Queue depth: ${Number(queue.size ?? 0)} | Live workers: ${live}`,
@@ -291,7 +319,7 @@ export default function App() {
                 pushEvent('scheduler.toggle_failed', 'error', 'Unable to toggle scheduler');
               }
             }}
-            onInjectLoad={() => post('/control/inject', { count: 20 }).then(() => pushEvent('task.inject', 'info', 'Injected 20 synthetic tasks')).catch(() => pushEvent('task.inject_failed', 'error', 'Inject request failed'))}
+            onSubmitTask={submitTask}
             liveMode={liveMode}
           />
 
@@ -316,6 +344,7 @@ export default function App() {
             events={events}
             alerts={alerts}
             insights={insights}
+            taskResults={taskResults}
           />
         </div>
       </div>

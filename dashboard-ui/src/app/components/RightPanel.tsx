@@ -13,13 +13,23 @@ interface Alert {
   severity: 'warning' | 'error' | 'critical';
 }
 
+interface TaskResult {
+  taskId: number;
+  taskType: string;
+  status: string;
+  result: string;
+  createdAtMs: number;
+  endedAtMs: number;
+}
+
 interface RightPanelProps {
   events: SystemEvent[];
   alerts: Alert[];
   insights: string[];
+  taskResults: TaskResult[];
 }
 
-export function RightPanel({ events, alerts, insights }: RightPanelProps) {
+export function RightPanel({ events, alerts, insights, taskResults }: RightPanelProps) {
   const severityColors = {
     info: 'text-cyan-400 border-cyan-500/50',
     warning: 'text-amber-400 border-amber-500/50',
@@ -95,6 +105,22 @@ export function RightPanel({ events, alerts, insights }: RightPanelProps) {
               </div>
             </div>
           ))}
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <h3 className="text-sm text-cyan-400 uppercase tracking-wider">Recent Task Results</h3>
+        <div className="space-y-1 max-h-56 overflow-y-auto">
+          {taskResults.map((task) => (
+            <div key={task.taskId} className="p-2 rounded border border-cyan-500/20 bg-black/20">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-mono text-cyan-300">#{task.taskId} {task.taskType}</span>
+                <span className={`text-xs ${task.status === 'completed' ? 'text-green-400' : task.status === 'failed' ? 'text-red-400' : 'text-amber-400'}`}>{task.status}</span>
+              </div>
+              <div className="text-xs text-gray-400 mt-1">{task.result || 'No result payload'}</div>
+            </div>
+          ))}
+          {taskResults.length === 0 && <div className="text-xs text-gray-500">No task results yet</div>}
         </div>
       </div>
 

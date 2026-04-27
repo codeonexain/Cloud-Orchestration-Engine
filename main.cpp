@@ -7,23 +7,11 @@
 #include "src/logging/logger.h"
 #include <thread>
 #include <chrono>
-#include <random>
 #include "src/monitoring/monitoring_thread.h"
 #include "src/event_stream/event_stream.h"
 #include "include/api_server.h"
 #include <atomic>
 #include <csignal>
-
-// Example task function
-void example_task(void* arg) {
-	int id = *static_cast<int*>(arg);
-	thread_local std::mt19937 rng(std::random_device{}());
-	std::uniform_int_distribution<int> duration_ms(2000, 30000);
-	const int sleep_ms = duration_ms(rng);
-	log_message("Task " + std::to_string(id) + " is running on thread " + std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())));
-	log_message("Task " + std::to_string(id) + " simulated runtime " + std::to_string(sleep_ms) + "ms");
-	std::this_thread::sleep_for(std::chrono::milliseconds(sleep_ms));
-}
 
 namespace {
 std::atomic<bool> g_keep_running{true};
@@ -46,16 +34,7 @@ int main() {
 	MonitoringThread monitor(&pool, &queue, &metrics, 1000); // 1s interval
 	monitor.start();
 
-	// Enqueue 10 tasks
-	int ids[10];
-	for (int i = 0; i < 10; ++i) {
-		ids[i] = i;
-		task_t t;
-		create_task(&t, i, 10 - i, 35000, example_task, &ids[i]);
-		queue.enqueue_task(t);
-	}
-
-	log_message("Orchestrator runtime started. HTTP API on :8080, WebSocket stream on :9001.");
+	log_message("Orchestrator runtime started. No built-in tasks; submit work via POST /task (explicit taskType + runtimeMs). HTTP API :8080, WebSocket stream :9001.");
 
 	while (g_keep_running.load()) {
 		log_message(metrics_to_string(&metrics));
