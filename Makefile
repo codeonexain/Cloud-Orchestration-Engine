@@ -1,30 +1,4 @@
-CC=gcc
-CFLAGS=-Iinclude -pthread -Wall -Wextra -O2
-SRC=$(shell find src -name '*.c')
-OBJ=$(SRC:.c=.o)
-TARGET=orchestrator
-
-all: $(TARGET)
-
-$(TARGET): $(OBJ)
-	$(CC) $(CFLAGS) -o $@ $(OBJ)
-
-clean:
-	rm -f $(OBJ) $(TARGET)
-
-# Test for task_t implementation
-TEST_TARGET=test_task
-TEST_SRC=test_task.c src/task.c
-
-test: $(TEST_TARGET)
-
-$(TEST_TARGET): $(TEST_SRC)
-	$(CC) $(CFLAGS) -o $@ $(TEST_SRC)
-
-run-test: test
-	./$(TEST_TARGET)
-
-.PHONY: all clean
+.DEFAULT_GOAL := all
 
 TEST_CPP_TARGET = test_functionality
 TEST_CPP_SRC = \
@@ -43,7 +17,8 @@ $(TEST_CPP_TARGET): $(TEST_CPP_SRC)
 run-test-cpp: test-cpp
 	./$(TEST_CPP_TARGET)
 CXX = g++
-CXXFLAGS = -Iinclude -pthread -std=c++17 -Wall -Wextra -O2
+CXXFLAGS = -Iinclude -Iexternal -pthread -std=c++17 -Wall -Wextra -O2
+LDFLAGS = -lws2_32
 
 # Add Mongoose source for WebSocket server
 SRC_CPP = \
@@ -51,6 +26,7 @@ SRC_CPP = \
 	src/task.cpp \
 	src/scheduler/priority_queue.cpp \
 	src/logging/logger.cpp \
+	src/event_stream/event_stream.cpp \
 	src/metrics/metrics_engine.cpp \
 	src/watchdog/running_tasks_monitor.cpp \
 	external/mongoose.c
@@ -61,7 +37,7 @@ TARGET = orchestrator
 all: $(TARGET)
 
 $(TARGET): $(OBJ)
-	$(CXX) $(CXXFLAGS) -o $@ $(OBJ)
+	$(CXX) $(CXXFLAGS) -o $@ $(OBJ) $(LDFLAGS)
 
 %.o: %.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@

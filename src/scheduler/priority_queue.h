@@ -3,7 +3,10 @@
 #include <stdexcept>
 #include <limits>
 #include <cerrno>
+#include <cstdio>
 #include "../../include/task.h"
+#include "../../include/event.h"
+#include "../logging/logger.h"
 #include "../metrics/metrics_engine.h"
 #include <pthread.h>
 #include <cassert>

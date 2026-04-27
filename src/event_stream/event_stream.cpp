@@ -48,7 +48,8 @@ static std::string event_to_json(const event_t* ev) {
 }
 
 // --- WebSocket event handler ---
-static void ws_handler(struct mg_connection* c, int ev, void* ev_data, void* fn_data) {
+static void ws_handler(struct mg_connection* c, int ev, void* ev_data) {
+	(void)ev_data;
 	if (ev == MG_EV_WS_OPEN) {
 		// New client
 		auto* client = new ws_client{c};

@@ -7,6 +7,7 @@
 #include <cassert>
 #include <thread>
 #include <chrono>
+#include <cstring>
 #include "../../include/log_queue.h"
 
 namespace {

@@ -1,18 +1,11 @@
-# Orchestration Engine Dashboard (Svelte)
 
-A modern Svelte + Vite + TypeScript dashboard for real-time monitoring and control of the orchestration engine.
+  # Real-time Control Dashboard
 
-## Features
-- Real-time metrics (WebSocket-ready)
-- Task queue visualization
-- Logs panel
-- Worker status
+  This is a code bundle for Real-time Control Dashboard. The original project is available at https://www.figma.com/design/fNWCb8MXc47oUUPpdskEiA/Real-time-Control-Dashboard.
 
-## Getting Started
-1. Install dependencies: `npm install`
-2. Start dev server: `npm run dev`
+  ## Running the code
 
-## Structure
-- `src/components/` — Dashboard panels
-- `src/lib/` — Shared utilities (WebSocket, API)
-- `src/routes/` — Main dashboard route
+  Run `npm i` to install the dependencies.
+
+  Run `npm run dev` to start the development server.
+  

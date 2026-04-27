@@ -1,6 +1,6 @@
 #include "metrics_engine.h"
 #include "event.h"
-#include "src/logging/logger.h"
+#include "../logging/logger.h"
 #include <sstream>
 
 static uint64_t now_ms() {
@@ -61,8 +61,6 @@ void metrics_record_task_end(metrics_t* metrics, bool successful, bool timed_out
     metrics->last_task_end_ms = now_ms();
     pthread_mutex_unlock(&metrics->mutex);
     // Emit event
-    #include "event.h"
-    #include "src/logging/logger.h"
     event_t ev{};
     ev.type = EVENT_METRIC_UPDATE;
     ev.timestamp = now_ms();
@@ -77,8 +75,6 @@ void metrics_record_queue_enqueue(metrics_t* metrics) {
     metrics->queue_enqueued++;
     pthread_mutex_unlock(&metrics->mutex);
     // Emit event
-    #include "event.h"
-    #include "src/logging/logger.h"
     event_t ev{};
     ev.type = EVENT_METRIC_UPDATE;
     ev.timestamp = now_ms();
@@ -93,8 +89,6 @@ void metrics_record_queue_dequeue(metrics_t* metrics) {
     metrics->queue_dequeued++;
     pthread_mutex_unlock(&metrics->mutex);
     // Emit event
-    #include "event.h"
-    #include "src/logging/logger.h"
     event_t ev{};
     ev.type = EVENT_METRIC_UPDATE;
     ev.timestamp = now_ms();

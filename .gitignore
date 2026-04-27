@@ -1,2 +1,12 @@
 config.bat
 node_modules
+
+.env
+/dashboard-ui/node_modules
+/dashboard-ui/dist
+/dashboard-ui/package-lock.json
+/dashboard-ui/package.json
+/dashboard-ui/vite.config.js
+/dashboard-ui/vite.config.ts
+/dashboard-ui/vite.config.tsx
+/dashboard-ui/vite.config.tsx
