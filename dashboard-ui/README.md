@@ -1,11 +1,16 @@
 
-  # Real-time Control Dashboard
+# Real-time Control Dashboard
 
-  This is a code bundle for Real-time Control Dashboard. The original project is available at https://www.figma.com/design/fNWCb8MXc47oUUPpdskEiA/Real-time-Control-Dashboard.
+This dashboard is a React + TypeScript + Vite frontend for the orchestrator backend.
 
-  ## Running the code
+## Running the code
 
-  Run `npm i` to install the dependencies.
+- Install dependencies with `npm ci` (or `npm install` if lockfile is missing).
+- Start dev server: `npm run dev`
+- Build for CI/production: `npm run build`
 
-  Run `npm run dev` to start the development server.
+## Notes
+
+- The app entrypoint is React (`src/main.tsx`, `src/app/App.tsx`).
+- `src/stores/*` intentionally use Svelte stores for reactive store utilities and are kept as part of this codebase.
   

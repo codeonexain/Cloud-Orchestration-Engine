@@ -91,5 +91,5 @@ A test in `main.cpp` verifies:
 
 ## 8. File Locations
 - Definition: `include/task.h`
-- Implementation: `src/task.c`
+- Implementation: `src/task.cpp`
 - Example/Test: `main.cpp`

@@ -1,6 +1,6 @@
-# API Server (cpp-httplib)
+# API Server (Mongoose)
 
-This module exposes HTTP APIs for the orchestration engine using [cpp-httplib](https://github.com/yhirose/cpp-httplib).
+This module exposes HTTP APIs for the orchestration engine using [Mongoose](https://github.com/cesanta/mongoose).
 
 ## Implemented Endpoints
 - `POST /task` — Submit a user-defined task; **`taskType` and `runtimeMs` are required** (optional `timeoutMs`; if omitted, derived as `runtimeMs + 5000` with a minimum slack of 1000 ms)
