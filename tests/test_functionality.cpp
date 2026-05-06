@@ -4,10 +4,10 @@
 #include <iostream>
 #include <thread>
 
-#include "../include/task/task.h"
-#include "../src/metrics/metrics_engine.h"
-#include "../src/scheduler/priority_queue.h"
-#include "../src/worker/worker_pool.h"
+#include "task/task.h"
+#include "metrics/metrics_engine.h"
+#include "scheduler/priority_queue.h"
+#include "worker/worker_pool.h"
 
 namespace {
 

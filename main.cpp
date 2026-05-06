@@ -1,14 +1,14 @@
 
 #include "task/task.h"
-#include "src/metrics/metrics_engine.h"
-#include "src/scheduler/priority_queue.h"
-#include "src/worker/worker_pool.h"
+#include "metrics/metrics_engine.h"
+#include "scheduler/priority_queue.h"
+#include "worker/worker_pool.h"
 #include <iostream>
-#include "src/logging/logger.h"
+#include "logging/logger.h"
 #include <thread>
 #include <chrono>
-#include "src/monitoring/monitoring_thread.h"
-#include "src/event_stream/event_stream.h"
+#include "monitoring/monitoring_thread.h"
+#include "event_stream/event_stream.h"
 #include "api/api_server.h"
 #include <atomic>
 #include <csignal>

@@ -3,7 +3,7 @@
 TEST_CPP_TARGET = test_functionality
 TEST_CPP_SRC = \
 	tests/test_functionality.cpp \
-	src/task.cpp \
+	src/task/task.cpp \
 	src/scheduler/priority_queue.cpp \
 	src/metrics/metrics_engine.cpp \
 	src/logging/logger.cpp \
@@ -19,7 +19,7 @@ $(TEST_CPP_TARGET): $(TEST_CPP_SRC)
 run-test-cpp: test-cpp
 	./$(TEST_CPP_TARGET)
 CXX = g++
-CXXFLAGS = -Iinclude -Iexternal -pthread -std=c++17 -Wall -Wextra -O2
+CXXFLAGS = -Isrc -Iexternal -pthread -std=c++17 -Wall -Wextra -O2
 ifeq ($(OS),Windows_NT)
 LDFLAGS = -lws2_32
 else
@@ -29,7 +29,7 @@ endif
 # Add Mongoose source for WebSocket server
 SRC_CPP = \
 	main.cpp \
-	src/task.cpp \
+	src/task/task.cpp \
 	src/scheduler/priority_queue.cpp \
 	src/logging/logger.cpp \
 	src/event_stream/event_stream.cpp \
