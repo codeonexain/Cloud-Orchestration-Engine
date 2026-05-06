@@ -1,5 +1,5 @@
 #pragma once
-#include "../../include/event.h"
+#include "event/event.h"
 
 #ifdef __cplusplus
 extern "C" {

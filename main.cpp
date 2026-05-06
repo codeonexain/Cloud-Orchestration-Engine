@@ -1,5 +1,5 @@
 
-#include "include/task.h"
+#include "task/task.h"
 #include "src/metrics/metrics_engine.h"
 #include "src/scheduler/priority_queue.h"
 #include "src/worker/worker_pool.h"
@@ -9,7 +9,7 @@
 #include <chrono>
 #include "src/monitoring/monitoring_thread.h"
 #include "src/event_stream/event_stream.h"
-#include "include/api_server.h"
+#include "api/api_server.h"
 #include <atomic>
 #include <csignal>
 

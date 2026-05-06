@@ -4,8 +4,8 @@
 #include <limits>
 #include <cerrno>
 #include <cstdio>
-#include "../../include/task.h"
-#include "../../include/event.h"
+#include "task/task.h"
+#include "event/event.h"
 #include "../logging/logger.h"
 #include "../metrics/metrics_engine.h"
 #include <pthread.h>

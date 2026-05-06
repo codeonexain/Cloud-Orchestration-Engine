@@ -20,7 +20,11 @@ run-test-cpp: test-cpp
 	./$(TEST_CPP_TARGET)
 CXX = g++
 CXXFLAGS = -Iinclude -Iexternal -pthread -std=c++17 -Wall -Wextra -O2
+ifeq ($(OS),Windows_NT)
 LDFLAGS = -lws2_32
+else
+LDFLAGS =
+endif
 
 # Add Mongoose source for WebSocket server
 SRC_CPP = \

@@ -1,7 +1,7 @@
-#include "../../include/api_server.h"
+#include "api/api_server.h"
 
 #include "../../external/mongoose.h"
-#include "../../include/task.h"
+#include "task/task.h"
 #include "../logging/logger.h"
 #include "../metrics/metrics_engine.h"
 #include "../scheduler/priority_queue.h"

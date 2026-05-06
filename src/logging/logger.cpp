@@ -1,4 +1,4 @@
-#include "../../include/event.h"
+#include "event/event.h"
 #include "../event_stream/event_stream.h"
 #include "logger.h"
 #include <iostream>
@@ -8,7 +8,7 @@
 #include <thread>
 #include <chrono>
 #include <cstring>
-#include "../../include/log_queue.h"
+#include "logging/log_queue.h"
 
 namespace {
 	constexpr size_t LOG_BATCH_SIZE = 16;

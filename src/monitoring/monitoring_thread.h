@@ -3,7 +3,7 @@
 #include "../scheduler/priority_queue.h"
 #include "../metrics/metrics_engine.h"
 #include "../logging/logger.h"
-#include "../../include/event.h"
+#include "event/event.h"
 #include <atomic>
 #include <thread>
 #include <chrono>

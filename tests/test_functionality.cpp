@@ -4,7 +4,7 @@
 #include <iostream>
 #include <thread>
 
-#include "../include/task.h"
+#include "../include/task/task.h"
 #include "../src/metrics/metrics_engine.h"
 #include "../src/scheduler/priority_queue.h"
 #include "../src/worker/worker_pool.h"
