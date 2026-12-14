@@ -13,8 +13,8 @@ typedef enum {
     TASK_FAILED
 } task_status_t;
 
-typedef void (*task_func_t)(void *arg);
-
+typedef void (*task_func_t)(void *arg); 
+//used function pointer to allow task to run dynamic functions
 #define TASK_RESULT_BUFFER_SIZE 256
 
 typedef struct {
@@ -22,7 +22,7 @@ typedef struct {
     int priority;
     uint64_t timeout; // in ms
     task_func_t func;
-    void *arg;
+    void *arg;  // generic arugument passed to string
     task_status_t status;
     uint64_t start_time;
     uint64_t end_time;

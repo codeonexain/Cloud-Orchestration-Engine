@@ -81,6 +81,8 @@ static void ws_handler(struct mg_connection* c, int ev, void* ev_data) {
 
 // --- Server thread: broadcast events from queue ---
 static void server_loop() {
+	// Silence Mongoose logs to avoid console spam
+	mg_log_set(MG_LL_NONE);
 	mg_mgr_init(&mgr);
 	char addr[32];
 	snprintf(addr, sizeof(addr), "http://0.0.0.0:%d", ws_port);
